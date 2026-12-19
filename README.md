@@ -17,7 +17,9 @@ The `extempore` binary should be on your `exec-path`, or set
 ```
 
 On macOS, an Emacs started from the Dock or Finder usually needs this, since it
-doesn't have your shell's `PATH`.
+doesn't have your shell's `PATH`. If the binary isn't found, the commands which
+need it (<kbd>M-x</kbd> `eglot` among them) ask for it, and remember it for the
+session.
 
 ## Evaluating code
 
@@ -50,10 +52,10 @@ prints goes to the `*extempore output*` buffer. Eglot adds completion, eldoc
 from the server's hover, and <kbd>M-x</kbd> `eglot-format`.
 
 `extempore-run` starts Extempore in the `*extempore*` buffer. It asks for the
-arguments, starting from `extempore-program-args`, and for the binary if
-`extempore-program` isn't found. Extempore starts in the current project's root
-(or the file's directory, outside a project): set `extempore-path` to always use
-another directory, or give a prefix argument to be asked for one.
+arguments, starting from `extempore-program-args`. Extempore starts in the
+current project's root (or the file's directory, outside a project): set
+`extempore-path` to always use another directory, or give a prefix argument to
+be asked for one. `extempore-path` isn't used to find the binary.
 
 Set `extempore-format-on-save` to format each file as it's saved.
 

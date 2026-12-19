@@ -78,7 +78,7 @@ on port 7099, for an Extempore older than the nREPL server."
 
 (defcustom extempore-program "extempore"
   "The extempore binary: a name on variable `exec-path', or a path to it.
-If it isn't found, `extempore-run' asks for the binary."
+If it isn't found, the commands which need it ask for the binary."
   :type 'string)
 
 (defcustom extempore-path nil
@@ -133,9 +133,18 @@ If nil, the primary process."
 (defvar extempore-blink-duration 0.15
   "Seconds for which `extempore-blink-face' marks code as it is sent.")
 
-(defun extempore--program ()
-  "The extempore binary, as a path."
+(defun extempore--read-program ()
+  "Ask for the extempore binary, and give its path."
+  (let ((program (expand-file-name (read-file-name "Extempore binary: " nil nil t))))
+    (or (executable-find program)
+        (user-error "%s isn't an executable file" program))))
+
+(defun extempore--program (&optional ask)
+  "The extempore binary, as a path.
+If it isn't found and ASK is non-nil, ask for it, and set `extempore-program'
+to it for the rest of the session."
   (or (executable-find extempore-program)
+      (and ask (setq extempore-program (extempore--read-program)))
       (user-error "Can't find %s: set `extempore-program'" extempore-program)))
 
 (defvar extempore-mode-syntax-table
@@ -275,9 +284,10 @@ server, through which code is evaluated.
 ;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.xtm\\'" . extempore-mode))
 
-(defun extempore--eglot-contact (_interactive)
-  "How Eglot starts Extempore's language server."
-  (list (extempore--program) "lsp"
+(defun extempore--eglot-contact (interactive)
+  "How Eglot starts Extempore's language server.
+INTERACTIVE is non-nil for \\[eglot], which can ask for the binary."
+  (list (extempore--program interactive) "lsp"
         :initializationOptions
         `(:host ,extempore-nrepl-host
           :evalResults "response"
@@ -294,7 +304,7 @@ server, through which code is evaluated.
 (defun extempore-format-buffer ()
   "Format the buffer with `extempore fmt', which changes only whitespace.
 It indents as this mode does, so this tidies what's been typed or pasted."
-  (interactive)
+  (interactive (ignore (extempore--program t)))
   (let ((output (generate-new-buffer " *extempore-fmt*"))
         (errors (make-temp-file "extempore-fmt"))
         (coding-system-for-read 'utf-8)
@@ -315,9 +325,13 @@ It indents as this mode does, so this tidies what's been typed or pasted."
       (delete-file errors))))
 
 (defun extempore--format-before-save ()
-  "Format the buffer if `extempore-format-on-save' is set."
+  "Format the buffer if `extempore-format-on-save' is set.
+Without the extempore binary, the buffer is saved as it is."
   (when extempore-format-on-save
-    (extempore-format-buffer)))
+    ;; in Emacs 29, an error here would stop the buffer being saved
+    (if (executable-find extempore-program)
+        (extempore-format-buffer)
+      (message "Not formatted: can't find %s, set `extempore-program'" extempore-program))))
 
 ;;; Syntax highlighting
 
@@ -942,12 +956,6 @@ and `extempore-default-port'."
 
 (defvar extempore-run-history-list nil)
 
-(defun extempore--read-program ()
-  "Ask for the extempore binary, and give its path."
-  (let ((program (expand-file-name (read-file-name "Extempore binary: " nil nil t))))
-    (or (executable-find program)
-        (user-error "%s isn't an executable file" program))))
-
 (defun extempore--run-directory ()
   "The directory to start Extempore in."
   (or extempore-path
@@ -964,8 +972,7 @@ argument asks for it.  If `extempore-program' isn't found, ask for the binary
 and set `extempore-program' to it for the rest of the session."
   (interactive
    (progn
-     (unless (executable-find extempore-program)
-       (setq extempore-program (extempore--read-program)))
+     (extempore--program t)
      (list (read-string "Run: extempore " extempore-program-args 'extempore-run-history-list)
            (let ((directory (extempore--run-directory)))
              (if current-prefix-arg
@@ -1007,7 +1014,7 @@ and set `extempore-program' to it for the rest of the session."
 ;;;###autoload
 (defun extempore-repl ()
   "Open a REPL on the running Extempore, through `extempore repl'."
-  (interactive)
+  (interactive (ignore (extempore--program t)))
   (let ((buffer (get-buffer-create "*extempore repl*"))
         (args (append (and extempore-nrepl-port
                            (list "--port" (number-to-string extempore-nrepl-port)))

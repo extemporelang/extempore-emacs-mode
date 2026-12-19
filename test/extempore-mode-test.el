@@ -96,6 +96,59 @@ is a failure."
            (should (equal (extempore-test--run nil project) project))))
        (should (equal extempore-program "extempore"))))))
 
+(defun extempore-test--visit (file body)
+  "Call BODY in a buffer visiting FILE, a name in the current directory."
+  (with-current-buffer (find-file-noselect (expand-file-name file))
+    (unwind-protect
+        (funcall body)
+      (set-buffer-modified-p nil)
+      (kill-buffer))))
+
+(ert-deftest extempore-eglot-asks-for-a-binary-only-as-a-command ()
+  (extempore-test--with-stub
+   (lambda (program _project)
+     (extempore-test--visit
+      "song.xtm"
+      (lambda ()
+        (let ((asked 0) (connected nil))
+          (cl-letf (((symbol-function 'read-file-name)
+                     (lambda (&rest _) (cl-incf asked) program))
+                    ((symbol-function 'eglot--connect)
+                     (lambda (&rest args) (setq connected (flatten-tree args)))))
+            (should-error (eglot--guess-contact) :type 'user-error)
+            (should (= asked 0))
+            (call-interactively #'eglot)
+            (should (member program connected))
+            (call-interactively #'eglot)
+            (should (= asked 1))
+            (should (equal extempore-program program)))))))))
+
+(ert-deftest extempore-repl-and-format-ask-for-a-binary ()
+  (dolist (command '(extempore-repl extempore-format-buffer))
+    (extempore-test--with-stub
+     (lambda (program _project)
+       (with-temp-file program (insert "#!/bin/sh\ncat\n"))
+       (let ((extempore-buffer "*extempore repl*"))
+         (with-temp-buffer
+           (cl-letf (((symbol-function 'read-file-name) (lambda (&rest _) program)))
+             (call-interactively command)))
+         (should (equal extempore-program program))
+         (extempore-test--kill-run))))))
+
+(ert-deftest extempore-format-on-save-without-a-binary-still-saves ()
+  (extempore-test--with-stub
+   (lambda (_program _project)
+     (extempore-test--visit
+      "song.xtm"
+      (lambda ()
+        (let ((extempore-format-on-save t))
+          (cl-letf (((symbol-function 'read-file-name)
+                     (lambda (&rest _) (ert-fail "asked for the binary"))))
+            (insert "(println 1)\n")
+            (save-buffer)
+            (should-not (buffer-modified-p))
+            (should (file-exists-p buffer-file-name)))))))))
+
 (ert-deftest extempore-program-can-be-relative-to-home ()
   (extempore-test--with-stub
    (lambda (program _project)
