@@ -78,7 +78,8 @@ on port 7099, for an Extempore older than the nREPL server."
 
 (defcustom extempore-program "extempore"
   "The extempore binary: a name on variable `exec-path', or a path to it.
-If it isn't found, the commands which need it ask for the binary."
+If it isn't found, the commands which need it ask for the binary, and offer to
+save the answer."
   :type 'string)
 
 (defcustom extempore-path nil
@@ -139,12 +140,31 @@ If nil, the primary process."
     (or (executable-find program)
         (user-error "%s isn't an executable file" program))))
 
+(defun extempore--connect-buffers (&optional except)
+  "Start Eglot in the open Extempore buffers, when each is next used.
+EXCEPT is a buffer to leave out."
+  (when (eq extempore-transport 'nrepl)
+    (dolist (buffer (remq except (buffer-list)))
+      (with-current-buffer buffer
+        (when (derived-mode-p 'extempore-mode)
+          (eglot-ensure))))))
+
+(defun extempore--set-program (program)
+  "Set `extempore-program' to PROGRAM, and offer to save it."
+  (if (y-or-n-p "Use this binary in future sessions too? ")
+      (customize-save-variable 'extempore-program program)
+    (setq extempore-program program)))
+
 (defun extempore--program (&optional ask)
   "The extempore binary, as a path.
-If it isn't found and ASK is non-nil, ask for it, and set `extempore-program'
-to it for the rest of the session."
+If it isn't found and ASK is non-nil, ask for it, set `extempore-program' to
+it, and connect the Extempore buffers which are open.  ASK is `eglot' when Eglot
+is already connecting the current buffer."
   (or (executable-find extempore-program)
-      (and ask (setq extempore-program (extempore--read-program)))
+      (when ask
+        (extempore--set-program (extempore--read-program))
+        (extempore--connect-buffers (and (eq ask 'eglot) (current-buffer)))
+        extempore-program)
       (user-error "Can't find %s: set `extempore-program'" extempore-program)))
 
 (defvar extempore-mode-syntax-table
@@ -287,7 +307,7 @@ server, through which code is evaluated.
 (defun extempore--eglot-contact (interactive)
   "How Eglot starts Extempore's language server.
 INTERACTIVE is non-nil for \\[eglot], which can ask for the binary."
-  (list (extempore--program interactive) "lsp"
+  (list (extempore--program (and interactive 'eglot)) "lsp"
         :initializationOptions
         `(:host ,extempore-nrepl-host
           :evalResults "response"
@@ -968,8 +988,7 @@ and `extempore-default-port'."
   "Run Extempore with PROGRAM-ARGS in RUN-DIRECTORY, in `extempore-buffer'.
 Interactively, ask for the arguments, starting from `extempore-program-args'.
 The directory is `extempore-path' or the current project's root; a prefix
-argument asks for it.  If `extempore-program' isn't found, ask for the binary
-and set `extempore-program' to it for the rest of the session."
+argument asks for it.  If `extempore-program' isn't found, ask for the binary."
   (interactive
    (progn
      (extempore--program t)

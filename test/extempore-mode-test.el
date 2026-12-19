@@ -45,7 +45,9 @@ No extempore is on variable `exec-path'."
     (with-temp-file program (insert "#!/bin/sh\nexec sleep 60\n"))
     (set-file-modes program #o755)
     (unwind-protect
-        (funcall body program project)
+        ;; answer no to saving the binary
+        (cl-letf (((symbol-function 'y-or-n-p) #'ignore))
+          (funcall body program project))
       (extempore-test--kill-run)
       (delete-directory dir t))))
 
@@ -122,6 +124,60 @@ is a failure."
             (call-interactively #'eglot)
             (should (= asked 1))
             (should (equal extempore-program program)))))))))
+
+(defun extempore-test--program-in-a-new-emacs (custom-file)
+  "The value of `extempore-program' in an Emacs which loads CUSTOM-FILE."
+  (with-temp-buffer
+    (call-process (expand-file-name invocation-name invocation-directory) nil '(t nil) nil
+                  "-Q" "--batch" "-l" custom-file "-l" (locate-library "extempore-mode")
+                  "--eval" "(princ extempore-program)")
+    (buffer-string)))
+
+(ert-deftest extempore-program-is-saved-only-if-wanted ()
+  (dolist (save '(t nil))
+    (extempore-test--with-stub
+     (lambda (program _project)
+       (let ((custom-file (expand-file-name "custom.el"))
+             ;; without an init file, as in emacs -Q, nothing is saved
+             (user-init-file (expand-file-name "init.el")))
+         (unwind-protect
+             (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) save)))
+               (extempore-test--run program)
+               (should (equal extempore-program program))
+               (should (eq (file-exists-p custom-file) save))
+               (when save
+                 (should (equal (extempore-test--program-in-a-new-emacs custom-file)
+                                program))))
+           (dolist (property '(saved-value theme-value customized-value))
+             (put 'extempore-program property nil))
+           (when-let* ((buffer (find-buffer-visiting custom-file)))
+             (kill-buffer buffer))))))))
+
+(ert-deftest extempore-open-buffers-connect-once-the-binary-is-known ()
+  (dolist (case '((nrepl extempore-run "a.xtm" "b.xtm")
+                  ;; M-x eglot connects a.xtm, its own buffer, itself
+                  (nrepl eglot "b.xtm")
+                  (legacy extempore-run)))
+    (extempore-test--with-stub
+     (lambda (program _project)
+       (extempore-test--visit
+        "b.xtm"
+        (lambda ()
+          (extempore-test--visit
+           "a.xtm"
+           (lambda ()
+             (let ((extempore-transport (car case))
+                   (started nil))
+               (cl-letf (((symbol-function 'eglot-ensure)
+                          (lambda () (push (buffer-name) started)))
+                         ((symbol-function 'eglot--connect) #'ignore)
+                         ((symbol-function 'read-file-name) (lambda (&rest _) program)))
+                 (if (eq (cadr case) 'eglot)
+                     (call-interactively #'eglot)
+                   (extempore-test--run program)
+                   ;; the binary is known now, so nothing more to start
+                   (extempore-test--run)))
+               (should (equal (sort started #'string<) (cddr case))))))))))))
 
 (ert-deftest extempore-repl-and-format-ask-for-a-binary ()
   (dolist (command '(extempore-repl extempore-format-buffer))

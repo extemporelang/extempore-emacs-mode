@@ -18,8 +18,8 @@ The `extempore` binary should be on your `exec-path`, or set
 
 On macOS, an Emacs started from the Dock or Finder usually needs this, since it
 doesn't have your shell's `PATH`. If the binary isn't found, the commands which
-need it (<kbd>M-x</kbd> `eglot` among them) ask for it, and remember it for the
-session.
+need it (<kbd>M-x</kbd> `eglot` among them) ask for it, and offer to save the
+answer for future sessions.
 
 ## Evaluating code
 
