@@ -61,6 +61,7 @@
 (require 'comint)
 (require 'eglot)
 (require 'jsonrpc)
+(require 'project)
 
 (defgroup extempore nil
   "Editing Extempore code."
@@ -76,13 +77,14 @@ on port 7099, for an Extempore older than the nREPL server."
                  (const :tag "Legacy eval server" legacy)))
 
 (defcustom extempore-program "extempore"
-  "The extempore binary: a name on variable `exec-path', or a path to it."
+  "The extempore binary: a name on variable `exec-path', or a path to it.
+If it isn't found, `extempore-run' asks for the binary."
   :type 'string)
 
 (defcustom extempore-path nil
-  "The Extempore directory, where `extempore-run' starts Extempore.
-If nil, `extempore-run' asks."
-  :type '(choice (const :tag "Ask" nil) directory))
+  "The directory `extempore-run' starts Extempore in.
+If nil, the root of the current project, or else the current directory."
+  :type '(choice (const :tag "The current project" nil) directory))
 
 (defcustom extempore-program-args nil
   "Arguments to pass to the extempore process started by `extempore-run'."
@@ -134,8 +136,6 @@ If nil, the primary process."
 (defun extempore--program ()
   "The extempore binary, as a path."
   (or (executable-find extempore-program)
-      (and extempore-path
-           (executable-find (expand-file-name "extempore" extempore-path)))
       (user-error "Can't find %s: set `extempore-program'" extempore-program)))
 
 (defvar extempore-mode-syntax-table
@@ -942,17 +942,35 @@ and `extempore-default-port'."
 
 (defvar extempore-run-history-list nil)
 
+(defun extempore--read-program ()
+  "Ask for the extempore binary, and give its path."
+  (let ((program (expand-file-name (read-file-name "Extempore binary: " nil nil t))))
+    (or (executable-find program)
+        (user-error "%s isn't an executable file" program))))
+
+(defun extempore--run-directory ()
+  "The directory to start Extempore in."
+  (or extempore-path
+      (when-let* ((project (project-current)))
+        (project-root project))
+      default-directory))
+
 ;;;###autoload
 (defun extempore-run (program-args run-directory)
   "Run Extempore with PROGRAM-ARGS in RUN-DIRECTORY, in `extempore-buffer'.
-Interactively, ask for both, starting from `extempore-program-args' and
-`extempore-path' (a prefix argument asks for the directory when
-`extempore-path' is set)."
+Interactively, ask for the arguments, starting from `extempore-program-args'.
+The directory is `extempore-path' or the current project's root; a prefix
+argument asks for it.  If `extempore-program' isn't found, ask for the binary
+and set `extempore-program' to it for the rest of the session."
   (interactive
-   (list (read-string "Run: extempore " extempore-program-args 'extempore-run-history-list)
-         (if (or current-prefix-arg (not extempore-path))
-             (read-directory-name "In directory: ")
-           extempore-path)))
+   (progn
+     (unless (executable-find extempore-program)
+       (setq extempore-program (extempore--read-program)))
+     (list (read-string "Run: extempore " extempore-program-args 'extempore-run-history-list)
+           (let ((directory (extempore--run-directory)))
+             (if current-prefix-arg
+                 (read-directory-name "In directory: " directory)
+               directory)))))
   (unless (comint-check-proc extempore-buffer)
     (with-current-buffer (get-buffer-create extempore-buffer)
       (setq default-directory (file-name-as-directory (expand-file-name run-directory)))

@@ -9,7 +9,15 @@ From MELPA: <kbd>M-x</kbd> `package-install` <kbd>RET</kbd> `extempore-mode`
 <kbd>RET</kbd>. Or download `extempore-mode.el` and use `package-install-file`.
 
 The `extempore` binary should be on your `exec-path`, or set
-`extempore-program` to its path.
+`extempore-program` to its path (`bin/extempore` in a release,
+`build/extempore` in a source build):
+
+```elisp
+(setq extempore-program "/path/to/extempore/bin/extempore")
+```
+
+On macOS, an Emacs started from the Dock or Finder usually needs this, since it
+doesn't have your shell's `PATH`.
 
 ## Evaluating code
 
@@ -41,9 +49,13 @@ turns that off). Errors are also marked as diagnostics, and what the code
 prints goes to the `*extempore output*` buffer. Eglot adds completion, eldoc
 from the server's hover, and <kbd>M-x</kbd> `eglot-format`.
 
-`extempore-run` starts Extempore in the `*extempore*` buffer, in
-`extempore-path` with `extempore-program-args` (it asks for whichever isn't
-set). Set `extempore-format-on-save` to format each file as it's saved.
+`extempore-run` starts Extempore in the `*extempore*` buffer. It asks for the
+arguments, starting from `extempore-program-args`, and for the binary if
+`extempore-program` isn't found. Extempore starts in the current project's root
+(or the file's directory, outside a project): set `extempore-path` to always use
+another directory, or give a prefix argument to be asked for one.
+
+Set `extempore-format-on-save` to format each file as it's saved.
 
 ## The legacy transport
 

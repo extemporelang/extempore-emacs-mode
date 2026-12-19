@@ -28,6 +28,86 @@
   (should (equal (extempore--summary '(:values [] :out "" :error (:message "bad\nworse")))
                  "bad")))
 
+(defun extempore-test--with-stub (body)
+  "Call BODY with a stub binary and a project's root, in a directory below it.
+No extempore is on variable `exec-path'."
+  (let* ((dir (file-name-as-directory (make-temp-file "extempore-test" t)))
+         (program (expand-file-name "build/extempore" dir))
+         (project (expand-file-name "project/" dir))
+         (default-directory (expand-file-name "songs/" project))
+         (project-find-functions (list (lambda (_) (cons 'transient project))))
+         (exec-path nil)
+         (extempore-program "extempore")
+         (extempore-path nil)
+         (extempore-buffer "*extempore test*"))
+    (make-directory default-directory t)
+    (make-directory (file-name-directory program))
+    (with-temp-file program (insert "#!/bin/sh\nexec sleep 60\n"))
+    (set-file-modes program #o755)
+    (unwind-protect
+        (funcall body program project)
+      (extempore-test--kill-run)
+      (delete-directory dir t))))
+
+(defun extempore-test--kill-run ()
+  "Kill the Extempore which `extempore-run' started, and its buffer."
+  (when-let* ((process (get-buffer-process extempore-buffer)))
+    (set-process-query-on-exit-flag process nil)
+    (delete-process process))
+  (when (get-buffer extempore-buffer) (kill-buffer extempore-buffer)))
+
+(defun extempore-test--run (&optional binary directory)
+  "Call `extempore-run' as a command, and give the directory it ran in.
+BINARY and DIRECTORY answer its prompts for them; without an answer, a prompt
+is a failure."
+  (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "--no-audio"))
+            ((symbol-function 'read-file-name)
+             (lambda (&rest _) (or binary (ert-fail "asked for the binary"))))
+            ((symbol-function 'read-directory-name)
+             (lambda (&rest _) (or directory (ert-fail "asked for the directory")))))
+    (call-interactively #'extempore-run)
+    (should (comint-check-proc extempore-buffer))
+    (prog1 (buffer-local-value 'default-directory (get-buffer extempore-buffer))
+      (extempore-test--kill-run))))
+
+(ert-deftest extempore-run-asks-once-for-a-binary-it-cannot-find ()
+  (extempore-test--with-stub
+   (lambda (program project)
+     (should (equal (extempore-test--run program) project))
+     (should (equal extempore-program program))
+     (should (equal (extempore-test--run) project)))))
+
+(ert-deftest extempore-run-needs-an-executable-file ()
+  (extempore-test--with-stub
+   (lambda (program _project)
+     (should-error (extempore-test--run (file-name-directory program)) :type 'user-error)
+     (should (equal extempore-program "extempore")))))
+
+(ert-deftest extempore-run-chooses-the-directory ()
+  (extempore-test--with-stub
+   (lambda (program project)
+     (let ((exec-path (list (file-name-directory program))))
+       (should (equal (extempore-test--run) project))
+       (let ((project-find-functions nil))
+         (should (equal (extempore-test--run) default-directory)))
+       (let ((extempore-path (directory-file-name (file-name-directory program))))
+         (should (equal (extempore-test--run) (file-name-directory program)))
+         (let ((current-prefix-arg '(4)))
+           (should (equal (extempore-test--run nil project) project))))
+       (should (equal extempore-program "extempore"))))))
+
+(ert-deftest extempore-program-can-be-relative-to-home ()
+  (extempore-test--with-stub
+   (lambda (program _project)
+     (let ((process-environment
+            (cons (concat "HOME=" (directory-file-name
+                                   (file-name-directory
+                                    (directory-file-name (file-name-directory program)))))
+                  process-environment))
+           (extempore-program "~/build/extempore"))
+       (should (equal (extempore--program) program))
+       (extempore-test--run)))))
+
 (defconst extempore-test-indented
   "(define (f x)
   (cond
